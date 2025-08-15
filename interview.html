@@ -1,0 +1,531 @@
+<!-- <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Interview Avatar</title>
+<style>
+  body { font-family: Arial; text-align: center; margin-top: 40px; background: #f7f7f7; }
+  #avatar-container { width: 300px; height: 400px; margin: auto; border-radius: 20px; overflow: hidden; background: #fff; box-shadow: 0 5px 15px rgba(0,0,0,0.2); padding-top: 20px; }
+  #avatar-face { width: 200px; height: 250px; margin: auto; background: url('avatar.png') no-repeat center; background-size: contain; transition: transform 0.1s; }
+  #question, #answer { margin: 15px; font-size: 18px; }
+  #startBtn, #finishBtn { padding: 10px 25px; font-size: 16px; cursor: pointer; margin-top: 20px; }
+</style>
+</head>
+<body>
+<h2>Virtual Interviewer</h2>
+<div id="avatar-container">
+  <div id="avatar-face"></div>
+</div>
+<div id="question">Click "Start Interview" to begin</div>
+<div id="answer"></div>
+<button id="startBtn">Start Interview</button>
+<button id="finishBtn" style="display:none;">Finish & Save Transcript</button>
+
+<script>
+let sessionId = new URLSearchParams(window.location.search).get("session_id") || null;
+const questionDiv = document.getElementById("question");
+const answerDiv = document.getElementById("answer");
+const startBtn = document.getElementById("startBtn");
+const finishBtn = document.getElementById("finishBtn");
+
+let recognition = null;
+let femaleVoice = null;
+
+async function loadFemaleVoice() {
+    return new Promise(resolve => {
+        let voices = window.speechSynthesis.getVoices();
+        if (!voices.length) { window.speechSynthesis.onvoiceschanged = () => loadFemaleVoice().then(resolve); return; }
+        femaleVoice = voices.find(v => v.name.toLowerCase().includes("female") || v.name.toLowerCase().includes("zira")) || voices[0];
+        resolve();
+    });
+}
+
+function speak(text, callback) {
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-US';
+    utter.voice = femaleVoice;
+    const avatarFace = document.getElementById("avatar-face");
+    let lipOpen = false;
+    let lipInterval;
+    utter.onstart = () => {
+        lipInterval = setInterval(() => {
+            avatarFace.style.transform = lipOpen ? "scaleY(1)" : "scaleY(0.98)";
+            lipOpen = !lipOpen;
+        }, 150);
+    };
+    utter.onend = () => {
+        clearInterval(lipInterval);
+        avatarFace.style.transform = "scaleY(1)";
+        if (callback) callback();
+    };
+    window.speechSynthesis.speak(utter);
+}
+
+function initRecognition() {
+    if (!recognition) {
+        recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+        recognition.lang = 'en-US';
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+        recognition.onresult = (event) => sendAnswer(event.results[0][0].transcript);
+        recognition.onerror = (event) => { console.error(event.error); sendAnswer(""); };
+    }
+}
+
+async function startSession() {
+    await loadFemaleVoice();
+    initRecognition();
+    startBtn.style.display = "none";
+    finishBtn.style.display = "inline-block";
+
+    if (!sessionId) {
+        const resp = await fetch("http://localhost:8000/start_session", { method: "POST" });
+        const data = await resp.json();
+        sessionId = data.session_id;
+        showQuestion(data.question);
+    } else {
+        const resp = await fetch(`http://localhost:8000/transcript/${sessionId}`);
+        const data = await resp.json();
+        const lastAvatar = data.transcript.reverse().find(t => t.sender==="avatar");
+        showQuestion(lastAvatar ? lastAvatar.message : "Click Start to begin");
+    }
+}
+
+function showQuestion(qText) { questionDiv.textContent = qText; speak(qText, ()=>recognition.start()); }
+
+async function sendAnswer(userAnswer) {
+    answerDiv.textContent = "You answered: " + userAnswer;
+    await fetch("http://localhost:8000/answer", {
+        method: "POST",
+        headers: { "Content-Type":"application/x-www-form-urlencoded" },
+        body: `session_id=${sessionId}&candidate_answer=${encodeURIComponent(userAnswer)}`
+    }).catch(err=>console.error(err));
+}
+
+async function finishInterview() {
+    try {
+        await fetch("http://localhost:8000/finish", { method: "POST", headers: { "Content-Type":"application/x-www-form-urlencoded" }, body:`session_id=${sessionId}` });
+
+        // Send to n8n via proxy
+        await fetch('http://localhost:5500/proxy/webhook', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chatId: sessionId, candidateEmail: "meghavashishth.00@gmail.com" })
+        });
+
+        alert("Transcript saved & n8n notified.");
+        finishBtn.style.display = "none";
+        startBtn.style.display = "inline-block";
+        questionDiv.textContent = "Click 'Start Interview' to begin";
+        answerDiv.textContent = "";
+    } catch(err) {
+        console.error("Error finishing interview:", err);
+        alert("Failed to finish interview. Check console.");
+    }
+}
+
+startBtn.onclick = startSession;
+finishBtn.onclick = finishInterview;
+</script>
+</body>
+</html> -->
+
+
+<!-- 
+ <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Virtual Interviewer</title>
+<style>
+body {
+    font-family: Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 100vh;
+    background: #f7f7f7;
+    margin: 0;
+    padding-top: 40px;
+}
+
+h2 {
+    margin-bottom: 20px;
+}
+
+#avatar-container {
+    width: 400px;
+    height: 500px;
+    border-radius: 20px;
+    overflow: hidden;
+    background: #fff;
+    box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 20px;
+}
+
+#avatar-face {
+    width: 300px;
+    height: 350px;
+    background: url('avatar.png') no-repeat center;
+    background-size: contain;
+    transition: transform 0.1s;
+}
+
+#question, #answer {
+    margin: 10px 0;
+    font-size: 20px;
+    text-align: center;
+}
+
+#startBtn, #finishBtn {
+    padding: 12px 25px;
+    font-size: 18px;
+    cursor: pointer;
+    margin: 10px;
+}
+</style>
+</head>
+<body>
+<h2>Virtual Interviewer</h2>
+
+<div id="avatar-container">
+  <div id="avatar-face"></div>
+</div>
+
+<div id="question">Click "Start Interview" to begin</div>
+<div id="answer"></div>
+<button id="startBtn">Start Interview</button>
+<button id="finishBtn" style="display:none;">Finish & Save Transcript</button>
+
+<script>
+let sessionId = null;
+let collectedTranscript = [];
+const questionDiv = document.getElementById("question");
+const answerDiv = document.getElementById("answer");
+const startBtn = document.getElementById("startBtn");
+const finishBtn = document.getElementById("finishBtn");
+
+let recognition = null;
+let femaleVoice = null;
+
+// Load female voice
+async function loadFemaleVoice() {
+    return new Promise(resolve => {
+        let voices = window.speechSynthesis.getVoices();
+        if (voices.length === 0) {
+            window.speechSynthesis.onvoiceschanged = () => loadFemaleVoice().then(resolve);
+            return;
+        }
+        femaleVoice = voices.find(v => v.name.toLowerCase().includes("female") || v.name.toLowerCase().includes("zira")) || voices[0];
+        resolve();
+    });
+}
+
+// Speak function with lips animation
+function speak(text, callback) {
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-US';
+    utter.rate = 1;
+    utter.voice = femaleVoice;
+    const avatarFace = document.getElementById("avatar-face");
+
+    let lipOpen = false;
+    let lipInterval;
+    utter.onstart = () => {
+        lipInterval = setInterval(() => {
+            avatarFace.style.transform = lipOpen ? "scaleY(1)" : "scaleY(0.98)";
+            lipOpen = !lipOpen;
+        }, 150);
+    };
+    utter.onend = () => {
+        clearInterval(lipInterval);
+        avatarFace.style.transform = "scaleY(1)";
+        if (callback) callback();
+    };
+    window.speechSynthesis.speak(utter);
+}
+
+// Initialize recognition
+function initRecognition() {
+    if (!recognition) {
+        recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+        recognition.lang = 'en-US';
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+        recognition.onresult = (event) => {
+            const userAnswer = event.results[0][0].transcript;
+            sendAnswer(userAnswer);
+        };
+        recognition.onerror = (event) => {
+            console.error(event.error);
+            sendAnswer(""); // fallback
+        };
+    }
+}
+
+// Start session
+async function startSession() {
+    await loadFemaleVoice();
+    initRecognition();
+
+    if (!sessionId) {
+        const formData = new FormData();
+        const response = await fetch("http://localhost:8000/start_session", {
+            method: "POST",
+            body: formData
+        });
+        const data = await response.json();
+        sessionId = data.session_id;
+        collectedTranscript.push({ sender: "avatar", message: data.question });
+        showQuestion(data.question);
+    } else {
+        const resp = await fetch(`http://localhost:8000/transcript/${sessionId}`);
+        const data = await resp.json();
+        const lastAvatar = data.transcript.reverse().find(t => t.sender === "avatar");
+        showQuestion(lastAvatar ? lastAvatar.message : "Click Start to begin");
+    }
+    startBtn.style.display = "none";
+    finishBtn.style.display = "inline-block";
+}
+
+// Show question
+function showQuestion(qText) {
+    questionDiv.textContent = qText;
+    speak(qText, () => recognition.start());
+}
+
+// Handle candidate answer
+function sendAnswer(userAnswer) {
+    answerDiv.textContent = "You answered: " + userAnswer;
+    collectedTranscript.push({ sender: "candidate", message: userAnswer });
+
+    fetch(`http://localhost:8000/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `session_id=${sessionId}&candidate_answer=${encodeURIComponent(userAnswer)}`
+    })
+    .then(resp => resp.json())
+    .then(data => {
+        if (data.next_question) {
+            collectedTranscript.push({ sender: "avatar", message: data.next_question });
+            showQuestion(data.next_question);
+        } else {
+            questionDiv.textContent = "Interview finished!";
+            speak("Interview finished. Thank you!");
+        }
+    });
+}
+
+// Finish interview and send transcript
+async function finishInterview() {
+    try {
+        await fetch("http://localhost:8000/finish", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: `session_id=${sessionId}`
+        });
+
+        await fetch('http://localhost:3000/webhook/interview-complete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                chatId: sessionId,
+                candidateEmail: "meghavashishth.00@gmail.com",
+                transcript: collectedTranscript
+            })
+        });
+
+        alert("Transcript saved and sent to n8n successfully.");
+        finishBtn.style.display = "none";
+        startBtn.style.display = "inline-block";
+        questionDiv.textContent = "Click 'Start Interview' to begin";
+        answerDiv.textContent = "";
+        collectedTranscript = [];
+        sessionId = null;
+    } catch (error) {
+        console.error("Error finishing interview:", error);
+        alert("Failed to save transcript. Check console.");
+    }
+}
+
+startBtn.onclick = startSession;
+finishBtn.onclick = finishInterview;
+</script>
+</body>
+</html> -->
+
+
+
+
+
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Interview Avatar</title>
+<style>
+body { font-family: Arial, sans-serif; text-align: center; margin-top: 40px; background: #f7f7f7; }
+#avatar-container {
+    width: 300px; height: 400px; margin: auto; position: relative;
+    border-radius: 20px; overflow: hidden; background: #ffffff;
+    box-shadow: 0 5px 15px rgba(0,0,0,0.2); padding-top: 20px;
+}
+#avatar-face {
+    width: 200px; height: 250px; margin: auto;
+    background: url('avatar.png') no-repeat center;
+    background-size: contain; position: relative;
+    transition: transform 0.1s;
+}
+#question, #answer { margin: 15px; font-size: 18px; }
+#startBtn, #finishBtn { padding: 10px 25px; font-size: 16px; cursor: pointer; margin-top: 20px; }
+</style>
+</head>
+<body>
+<h2>Virtual Interviewer</h2>
+<div id="avatar-container">
+  <div id="avatar-face"></div>
+</div>
+<div id="question">Click "Start Interview" to begin</div>
+<div id="answer"></div>
+<button id="startBtn">Start Interview</button>
+<button id="finishBtn" style="display:none;">Finish & Save Transcript</button>
+
+<script>
+let sessionId = null;
+let collectedTranscript = [];
+const questionDiv = document.getElementById("question");
+const answerDiv = document.getElementById("answer");
+const startBtn = document.getElementById("startBtn");
+const finishBtn = document.getElementById("finishBtn");
+
+let recognition = null;
+let femaleVoice = null;
+
+// Load voice
+async function loadFemaleVoice() {
+    return new Promise(resolve => {
+        let voices = window.speechSynthesis.getVoices();
+        if (voices.length === 0) {
+            window.speechSynthesis.onvoiceschanged = () => loadFemaleVoice().then(resolve);
+            return;
+        }
+        femaleVoice = voices.find(v => v.name.toLowerCase().includes("female") || v.name.toLowerCase().includes("zira")) || voices[0];
+        resolve();
+    });
+}
+
+// Speak with lips animation
+function speak(text, callback) {
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-US';
+    utter.voice = femaleVoice;
+    const avatarFace = document.getElementById("avatar-face");
+    let lipOpen = false;
+    let lipInterval;
+
+    utter.onstart = () => {
+        lipInterval = setInterval(() => {
+            avatarFace.style.transform = lipOpen ? "scaleY(1)" : "scaleY(0.98)";
+            lipOpen = !lipOpen;
+        }, 150);
+    };
+    utter.onend = () => {
+        clearInterval(lipInterval);
+        avatarFace.style.transform = "scaleY(1)";
+        if (callback) callback();
+    };
+    window.speechSynthesis.speak(utter);
+}
+
+// Initialize speech recognition
+function initRecognition() {
+    if (!recognition) {
+        recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+        recognition.lang = 'en-US';
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+        recognition.onresult = (event) => {
+            const userAnswer = event.results[0][0].transcript;
+            sendAnswer(userAnswer);
+        };
+        recognition.onerror = (event) => {
+            console.error(event.error);
+            sendAnswer(""); 
+        };
+    }
+}
+
+// Start session
+async function startSession() {
+    await loadFemaleVoice();
+    initRecognition();
+    if (!sessionId) {
+        sessionId = "demo_" + Date.now();
+        const firstQuestion = "Hello! Welcome to the interview. How are you today?";
+        collectedTranscript.push({ sender: "avatar", message: firstQuestion });
+        showQuestion(firstQuestion);
+    }
+    startBtn.style.display = "none";
+    finishBtn.style.display = "inline-block";
+}
+
+// Show question and start listening
+function showQuestion(qText) {
+    questionDiv.textContent = qText;
+    speak(qText, () => recognition.start());
+}
+
+// Handle candidate answer
+function sendAnswer(userAnswer) {
+    answerDiv.textContent = "You answered: " + userAnswer;
+    collectedTranscript.push({ sender: "candidate", message: userAnswer });
+
+    // Demo: move to next question or finish
+    if (collectedTranscript.length < 6) {
+        const nextQ = ["Tell me about yourself.", "Why do you want this job?", "What is your strength?", "What is your weakness?", "Where do you see yourself in 5 years?"][collectedTranscript.length-1];
+        collectedTranscript.push({ sender: "avatar", message: nextQ });
+        showQuestion(nextQ);
+    } else {
+        questionDiv.textContent = "Interview finished!";
+        speak("Interview finished. Thank you!");
+    }
+}
+
+// Finish interview and send transcript to proxy -> n8n
+async function finishInterview() {
+    try {
+        await fetch('http://localhost:3000/webhook/interview-complete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                chatId: sessionId,
+                candidateEmail: "meghavashishth.00@gmail.com",
+                transcript: collectedTranscript
+            })
+        });
+        alert("Transcript saved and sent to n8n successfully.");
+        finishBtn.style.display = "none";
+        startBtn.style.display = "inline-block";
+        questionDiv.textContent = "Click 'Start Interview' to begin";
+        answerDiv.textContent = "";
+        collectedTranscript = [];
+        sessionId = null;
+    } catch (error) {
+        console.error("Error finishing interview:", error);
+        alert("Failed to save transcript. Check console.");
+    }
+}
+
+startBtn.onclick = startSession;
+finishBtn.onclick = finishInterview;
+</script>
+</body>
+</html>
+
+ 
